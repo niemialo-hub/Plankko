@@ -1,0 +1,418 @@
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+body, html {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #141a14;
+    color: #f3f4f6;
+}
+
+/* Kartta - aina koko ruudun kokoinen taustalla */
+#map {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    background: #1e261e;
+}
+
+/* Punainen kaatoilmoituksen välähdys ruudulle */
+#flash-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(220, 38, 38, 0.94);
+    z-index: 9999;
+    display: none;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    color: white;
+    text-align: center;
+    padding: 20px;
+    animation: pulseFlash 0.5s infinite alternate;
+}
+
+@keyframes pulseFlash {
+    from { opacity: 0.88; }
+    to { opacity: 1; }
+}
+
+/* KARTTANÄKYMÄN YLÄPALKKI */
+.top-bar {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    z-index: 1000;
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: none;
+}
+
+.status-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(20, 25, 20, 0.92);
+    color: #fff;
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-size: 13px;
+    backdrop-filter: blur(4px);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+    pointer-events: auto;
+    border: 1px solid rgba(255,255,255,0.1);
+}
+
+.brand-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#header-logo {
+    max-height: 28px;
+    max-width: 110px;
+    display: none;
+    object-fit: contain;
+}
+
+.quota-bar {
+    display: none;
+    justify-content: space-around;
+    align-items: center;
+    background: rgba(30, 35, 30, 0.95);
+    color: #fff;
+    padding: 6px 10px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: bold;
+    border: 1px solid #4a554a;
+    pointer-events: auto;
+}
+
+.quota-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 6px;
+}
+
+.quota-empty {
+    background: #991b1b;
+    color: #fecaca;
+    text-decoration: line-through;
+}
+
+/* KARTTANÄKYMÄN OIKEAN REUNAN NAPIT */
+.side-controls {
+    position: fixed;
+    right: 10px;
+    top: 115px;
+    z-index: 1000;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-end;
+}
+
+.circle-btn {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.15);
+    background: rgba(25, 30, 25, 0.94);
+    color: white;
+    font-size: 18px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+    cursor: pointer;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.circle-btn.active {
+    background: #16a34a;
+    border: 2px solid #fff;
+}
+
+.btn-kill {
+    background: #dc2626;
+    font-weight: bold;
+    font-size: 11px;
+    line-height: 1.1;
+    width: 56px;
+    height: 56px;
+    border: 2px solid #fca5a5;
+}
+
+/* KARTTANÄKYMÄN ALAVALIKKO */
+.bottom-panel {
+    position: fixed;
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    z-index: 1000;
+    display: none;
+    gap: 6px;
+}
+
+.map-btn {
+    flex: 1;
+    white-space: nowrap;
+    padding: 12px 6px;
+    border: none;
+    border-radius: 8px;
+    background: rgba(25, 30, 25, 0.94);
+    color: #e5e7eb;
+    font-size: 11px;
+    font-weight: 600;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+    cursor: pointer;
+    text-align: center;
+    border: 1px solid #374151;
+}
+
+.map-btn.active {
+    background: #2563eb;
+    color: white;
+    border-color: #60a5fa;
+}
+
+/* MODAALIT */
+.modal-backdrop {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(12, 16, 12, 0.92);
+    z-index: 2000;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 14px;
+}
+
+.modal-box {
+    background: #1e241e;
+    color: #f3f4f6;
+    width: 100%;
+    max-width: 480px;
+    max-height: 92vh;
+    overflow-y: auto;
+    border-radius: 16px;
+    padding: 20px;
+    border: 1px solid #374151;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.7);
+}
+
+.modal-box h2 {
+    font-size: 19px;
+    margin-bottom: 4px;
+    color: #4ade80;
+}
+
+.version-tag {
+    font-size: 12px;
+    color: #9ca3af;
+    margin-bottom: 14px;
+    display: block;
+}
+
+/* HALLINTAPANEELIN VÄLILEHDET */
+.tab-bar {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+}
+
+.tab-btn {
+    flex: 1;
+    min-width: 100px;
+    padding: 8px 6px;
+    background: #263026;
+    color: #d1d5db;
+    border: 1px solid #3f4d3f;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+}
+
+.tab-btn.active {
+    background: #16a34a;
+    color: #ffffff;
+    border-color: #4ade80;
+}
+
+/* OPASLAATIKKO HALLINNASSA */
+.guide-box {
+    background: #1a2634;
+    border-left: 4px solid #3b82f6;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    color: #dbeafe;
+    line-height: 1.45;
+    margin-bottom: 10px;
+}
+
+.guide-box ol {
+    margin-left: 18px;
+    margin-top: 4px;
+}
+
+/* ALOITUSVALINTAPAINIKKEET */
+.choice-card {
+    width: 100%;
+    padding: 18px 16px;
+    margin-bottom: 10px;
+    background: #263026;
+    border: 1px solid #3f4d3f;
+    border-radius: 12px;
+    color: #fff;
+    text-align: left;
+    cursor: pointer;
+    display: block;
+}
+
+.choice-card:hover { background: #303d30; }
+.choice-card.nature { border-left: 6px solid #22c55e; }
+.choice-card.hunt { border-left: 6px solid #ef4444; }
+.choice-card.mode { border-left: 6px solid #3b82f6; }
+.choice-title { font-size: 17px; font-weight: 700; display: block; margin-bottom: 4px; }
+.choice-desc { font-size: 12px; color: #b0beb3; display: block; line-height: 1.35; }
+
+/* ROOLI- JA LAJIPAINIKKEET */
+.role-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-bottom: 14px;
+}
+
+.role-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 12px;
+    background: #2a322a;
+    border: 2px solid transparent;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.role-option.selected {
+    border-color: #4ade80;
+    background: #1f3a28;
+}
+
+/* LOMAKEOSIOT */
+.group-section {
+    background: #141814;
+    padding: 12px;
+    border-radius: 10px;
+    margin-bottom: 14px;
+    border: 1px solid #374151;
+}
+
+.group-section label {
+    display: block;
+    font-size: 12px;
+    color: #9ca3af;
+    margin-bottom: 4px;
+}
+
+.group-section select,
+.group-section input {
+    width: 100%;
+    padding: 9px;
+    border-radius: 6px;
+    border: 1px solid #4b5563;
+    background: #262e26;
+    color: white;
+    margin-bottom: 10px;
+    font-size: 14px;
+}
+
+.pin-input {
+    letter-spacing: 8px;
+    text-align: center;
+    font-size: 20px !important;
+    font-weight: bold;
+}
+
+.primary-btn {
+    width: 100%;
+    padding: 14px;
+    background: #16a34a;
+    color: white;
+    border: none;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+    margin-bottom: 8px;
+}
+
+.secondary-btn {
+    width: 100%;
+    padding: 10px;
+    background: #374151;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+    margin-top: 4px;
+}
+
+.admin-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+    align-items: center;
+}
+
+.admin-row input {
+    margin-bottom: 0;
+}
+
+.member-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #262e26;
+    padding: 8px;
+    border-radius: 6px;
+    margin-bottom: 6px;
+    font-size: 12px;
+    gap: 6px;
+}
+
+.role-badge-pill {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: bold;
+    margin-bottom: 10px;
+}
