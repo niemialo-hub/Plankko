@@ -137,3 +137,142 @@
                     <div class="role-option" data-role="janis" data-hunt="pienriista" data-label="Jäniksen metsästys (Keltainen)" onclick="selectRoleItem(this)">🟡 Jäniksen metsästys (Keltainen)</div>
                 </div>
                 <div class="group-section">
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Jahtikartta - Maasto- ja metsästyssovellus</title>
+    <link rel="stylesheet" href="https://unpkg.com" crossorigin="" />
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+    <div id="flash-overlay" onclick="dismissAlert()">
+        <h1 style="font-size: 32px; margin-bottom: 10px;">🚨 HIRVI NURIN! 🚨</h1>
+        <p id="flash-details" style="font-size: 18px; margin-bottom: 20px; line-height: 1.4;"></p>
+        <button style="padding: 12px 24px; font-size: 16px; border-radius: 8px; border: none; background: white; color: #991b1b; font-weight: bold;">KUITTAA ILMOITUS</button>
+    </div>
+
+    <div class="top-bar" id="map-top-bar">
+        <div class="status-row">
+            <div class="brand-row">
+                <img id="header-logo" src="" alt="Logo">
+                <div>
+                    <strong id="header-title">Jahtikartta</strong><br>
+                    <span id="gps-status" style="color: #4ade80;">Sijainti: Seipäjärvi</span> | <span id="active-role-badge">Valmis</span>
+                </div>
+            </div>
+            <div style="text-align: right;">
+                <span id="clock">00:00</span><br>
+                <span>Tuuli: <strong id="wind-info">-- m/s</strong> ⬆</span>
+            </div>
+        </div>
+        <div class="quota-bar" id="quota-bar">
+            <div class="quota-item" id="q-uros">🦌 Uros: <span id="count-uros">2</span></div>
+            <div class="quota-item" id="q-naaras">🫎 Naaras: <span id="count-naaras">2</span></div>
+            <div class="quota-item" id="q-vasa">🐕 Vasa: <span id="count-vasa">3</span></div>
+        </div>
+    </div>
+
+    <div class="side-controls" id="map-side-controls">
+        <button class="circle-btn active" id="btn-center" onclick="toggleAutoCenter()" title="Automaattinen keskitys">🎯</button>
+        <button class="circle-btn" onclick="openSetupMenu()" title="Vaihda toimintoa / roolia">ℹ</button>
+        <button class="circle-btn" id="btn-admin" onclick="requestAdminAccess()" title="Hallintapaneeli">⚙</button>
+        <button class="circle-btn btn-kill" id="btn-kill" style="display:none;" onclick="openModal('kill-modal')">HIRVI<br>NURIN</button>
+    </div>
+
+    <div class="bottom-panel" id="map-bottom-panel">
+        <button class="map-btn active" id="btn-cycle-track" onclick="cycleTrackMode()">🟢 Jäljet: Tänään</button>
+        <button class="map-btn" id="btn-cycle-map" onclick="cycleBaseLayer()">🗺 Kartta: Maasto</button>
+        <button class="map-btn" id="btn-toggle-kiinteisto" onclick="togglePropertyBorders()">📐 Kiinteistöt: POIS</button>
+    </div>
+
+    <div id="map"></div>
+
+    <!-- ENSIKÄYTTÖÖNOTTO (4-NUMEROISET PIN-KOODIT + SÄHKÖPOSTI) -->
+    <div class="modal-backdrop" id="first-setup-modal" style="display:none; z-index: 3000;">
+        <div class="modal-box">
+            <h2>🔐 Seuran / ryhmän käyttöönotto</h2>
+            <span class="version-tag">Luo 4-numeroiset PIN-koodit eri käyttäjätasoille ja lähetä ne talteen sähköpostiin.</span>
+            <div class="group-section">
+                <label style="color:#4ade80; font-weight:bold;">1. Pääkäyttäjän (Admin) 4-numeroinen PIN:</label>
+                <p style="font-size:11px; color:#9ca3af; margin-bottom:6px;">Täydet oikeudet: logo, alueet, ryhmät, 24H-vierasluvat, kiintiöt ja tunnukset.</p>
+                <input type="text" id="init-admin-pin" class="pin-input" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="1234">
+
+                <label style="color:#fbbf24; font-weight:bold; margin-top:8px;">2. Ryhmänjohtajien 4-numeroiset PIN-koodit:</label>
+                <p style="font-size:11px; color:#9ca3af; margin-bottom:6px;">Oikeus myöntää 24H-vieraslupia ja päivittää kiintiöitä:</p>
+                <div id="init-leaders-list"></div>
+
+                <label style="color:#60a5fa; font-weight:bold; margin-top:8px;">3. Sähköpostiosoite tunnusten tallennukseen:</label>
+                <input type="email" id="init-recovery-email" placeholder="esim. puheenjohtaja@seura.fi">
+                <p id="first-setup-error" style="color:#f87171; font-size:12px; display:none; margin-bottom:6px;"></p>
+            </div>
+            <button class="primary-btn" style="background:#2563eb;" onclick="completeFirstSetup(true)">TALLENNA JA LÄHETÄ SÄHKÖPOSTIIN ✉</button>
+            <button class="secondary-btn" onclick="completeFirstSetup(false)">Tallenna tunnukset ja jatka kartalle</button>
+        </div>
+    </div>
+
+    <!-- PIN-KIRJAUTUMINEN HALLINTAAN -->
+    <div class="modal-backdrop" id="pin-login-modal" style="display:none; z-index: 2500;">
+        <div class="modal-box" style="max-width: 360px; text-align: center;">
+            <h2>🔒 Hallintapaneelin kirjautuminen</h2>
+            <span class="version-tag">Syötä pääkäyttäjän tai ryhmänjohtajan 4-numeroinen PIN-koodi</span>
+            <div class="group-section">
+                <input type="password" id="login-pin-input" class="pin-input" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="••••" onkeyup="if(event.key==='Enter') verifyPinLogin()">
+                <p id="pin-login-error" style="color:#f87171; font-size:12px; display:none; margin-top:4px;">Virheellinen 4-numeroinen PIN-koodi.</p>
+            </div>
+            <button class="primary-btn" onclick="verifyPinLogin()">AVAA HALLINTA</button>
+            <button class="secondary-btn" onclick="closeModal('pin-login-modal')">Peruuta</button>
+        </div>
+    </div>
+
+    <!-- ALOITUSPOLKU -->
+    <div class="modal-backdrop" id="setup-modal">
+        <div class="modal-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <h2 id="setup-heading">Mitä lähdet tekemään?</h2>
+                <button style="background:#374151; color:#fff; border:none; padding:6px 10px; border-radius:6px; font-size:12px; cursor:pointer;" onclick="requestAdminAccess()">⚙ Hallinta</button>
+            </div>
+            <span class="version-tag" id="setup-subheading">Valitse päätoiminto aloittaaksesi</span>
+
+            <div id="step-1-box">
+                <button class="choice-card nature" onclick="chooseMainCategory('samoilu')">
+                    <span class="choice-title">🌲 Samoilen / kerään</span>
+                    <span class="choice-desc">Marjastus, sienestys, erätaidot, ryhmät metsässä, hiihtäminen ja samoilu</span>
+                </button>
+                <button class="choice-card hunt" onclick="chooseMainCategory('metsastys')">
+                    <span class="choice-title">🦌 Metsästän</span>
+                    <span class="choice-desc">Hirven metsästys, linnustus, jäniksen metsästys ja kaikki elävään saaliiseen liittyvä</span>
+                </button>
+            </div>
+
+            <div id="step-2-box" style="display:none;">
+                <button class="choice-card mode" onclick="chooseTravelMode('yksin')">
+                    <span class="choice-title">👤 Liikun yksin</span>
+                    <span class="choice-desc">Henkilökohtainen kartta, omat jäljet ja merkinnät</span>
+                </button>
+                <button class="choice-card mode" onclick="chooseTravelMode('porukka')">
+                    <span class="choice-title">👥 Liikun porukassa / ryhmässä</span>
+                    <span class="choice-desc">Ryhmän yhteinen kartta, tilannekuva ja 24H-vierasluvat</span>
+                </button>
+                <button class="secondary-btn" onclick="backToStep1()">← Takaisin päävalintaan</button>
+            </div>
+
+            <div id="step-3-box" style="display:none;">
+                <div class="role-grid" id="samoilu-roles" style="display:none;">
+                    <div class="role-option selected" data-role="marja" data-label="Marjastus" onclick="selectRoleItem(this)">🫐 Marjastus</div>
+                    <div class="role-option" data-role="marja" data-label="Sienestys" onclick="selectRoleItem(this)">🍄 Sienestys</div>
+                    <div class="role-option" data-role="marja" data-label="Hiihtäminen" onclick="selectRoleItem(this)">🎿 Hiihtäminen</div>
+                    <div class="role-option" data-role="marja" data-label="Samoilu / retkeily" onclick="selectRoleItem(this)">🥾 Samoilu / retkeily</div>
+                    <div class="role-option" data-role="marja" data-label="Erätaidot" onclick="selectRoleItem(this)">🔥 Erätaidot</div>
+                </div>
+                <div class="role-grid" id="metsastys-roles" style="display:none;">
+                    <div class="role-option selected" data-role="kulkeva" data-hunt="hirvi" data-label="Hirvi – Kulkeva (Sininen)" onclick="selectRoleItem(this)">🔵 Hirvi: Kulkeva metsästäjä (Sininen)</div>
+                    <div class="role-option" data-role="passi" data-hunt="hirvi" data-label="Hirvi – Passi (Punainen)" onclick="selectRoleItem(this)">🔴 Hirvi: Passimetsästäjä (Punainen)</div>
+                    <div class="role-option" data-role="koiramies" data-hunt="hirvi" data-label="Hirvi – Koiramies (Violetti)" onclick="selectRoleItem(this)">🟣 Hirvi: Koiramies (Violetti)</div>
+                    <div class="role-option" data-role="koira" data-hunt="hirvi" data-label="Koiran GPS-panta (Oranssi)" onclick="selectRoleItem(this)">🟠 Koirapuhelin / GPS-panta (Oranssi)</div>
+                    <div class="role-option" data-role="lintu" data-hunt="pienriista" data-label="Linnustus (Ruskea)" onclick="selectRoleItem(this)">🟤 Linnustus (Ruskea)</div>
+                    <div class="role-option" data-role="janis" data-hunt="pienriista" data-label="Jäniksen metsästys (Keltainen)" onclick="selectRoleItem(this)">🟡 Jäniksen metsästys (Keltainen)</div>
+                </div>
+                <div class="group-section">
