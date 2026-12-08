@@ -71,7 +71,17 @@ function renderAdminGroups() {
     groups.forEach((g, idx) => {
         const row = document.createElement('div');
         row.className = 'admin-row';
-        row.innerHTML = `<input type="text" value="${g.name}" onchange="renameGroup(${idx}, this.value)"><button style="background:#991b1b; color:white; border:none; padding:0 10px; border-radius:6px; cursor:pointer;" onclick="deleteGroup(${idx})">Poista</button>`;
+        row.innerHTML = `
+<input id="group-name-${idx}" type="text" value="${g.name}">
+<button style="background:#16a34a; color:white; border:none; padding:0 10px; border-radius:6px; cursor:pointer;"
+onclick="renameGroup(${idx}, document.getElementById('group-name-${idx}').value)">
+Tallenna
+</button>
+<button style="background:#991b1b; color:white; border:none; padding:0 10px; border-radius:6px; cursor:pointer;"
+onclick="deleteGroup(${idx})">
+Poista
+</button>
+`;
         container.appendChild(row);
     });
 }
