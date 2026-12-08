@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Jahtikartta - Maasto- ja metsästyssovellus</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background: #141a14; color: #f3f4f6; }
+        
+        /* Kartta - aina koko ruudun kokoinen taustalla */
+        #map { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; background: #1e261e; }
+
+        /* Punainen kaatoilmoituksen välähdys ruudulle */
+        #flash-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(220, 38, 38, 0.94); z-index: 9999;
+            display: none; flex-direction: column; justify-content: center; align-items: center;
+            color: white; text-align: center; padding: 20px;
+            animation: pulseFlash 0.5s infinite alternate;
+        }
+        @keyframes pulseFlash { from { opacity: 0.88; } to { opacity: 1; } }
+
+        /* KARTTANÄKYMÄN YLÄPALKKI (piilossa alkuvalinnan aikana) */
+        .top-bar {
+            position: fixed; top: 10px; left: 10px; right: 10px; z-index: 1000;
+            display: none; flex-direction: column; gap: 6px; pointer-events: none;
+        }
+        .status-row {
+            display: flex; justify-content: space-between; align-items: center;
+            background: rgba(20, 25, 20, 0.92); color: #fff; padding: 8px 12px;
+            border-radius: 10px; font-size: 13px; backdrop-filter: blur(4px);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.45); pointer-events: auto;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .brand-row {
+            display: flex; align-items: center; gap: 8px;
+        }
+        #header-logo {
+            max-height: 28px; max-width: 110px; display: none; object-fit: contain;
+        }
+        .quota-bar {
+            display: none; justify-content: space-around; align-items: center;
+            background: rgba(30, 35, 30, 0.95); color: #fff; padding: 6px 10px;
+            border-radius: 10px; font-size: 13px; font-weight: bold;
+            border: 1px solid #4a554a; pointer-events: auto;
+        }
+        .quota-item { display: flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; }
+        .quota-empty { background: #991b1b; color: #fecaca; text-decoration: line-through; }
+
+        /* KARTTANÄKYMÄN OIKEAN REUNAN KELLUVAT NAPIT (piilossa alkuvalinnan aikana) */
+        .side-controls {
+            position: fixed; right: 10px; top: 115px; z-index: 1000;
+            display: none; flex-direction: column; gap: 8px; align-items: flex-end;
+        }
+        .circle-btn {
+            width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.15);
+            background: rgba(25, 30, 25, 0.94); color: white; font-size: 18px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.5); cursor: pointer;
+            display: flex; justify-content: center; align-items: center;
+        }
+        .circle-btn.active { background: #16a34a; border: 2px solid #fff; }
+        .btn-kill {
+            background: #dc2626; font-weight: bold; font-size: 11px; line-height: 1.1;
+            width: 56px; height: 56px; border: 2px solid #fca5a5;
+        }
+
+        /* KARTTANÄKYMÄN ALAVALIKKO (piilossa alkuvalinnan aikana) */
+        .bottom-panel {
+            position: fixed; bottom: 10px; left: 10px; right: 10px; z-index: 1000;
+            display: none; gap: 6px;
+        }
+        .map-btn {
+            flex: 1; white-space: nowrap; padding: 12px 6px; border: none; border-radius: 8px;
+            background: rgba(25, 30, 25, 0.94); color: #e5e7eb; font-size: 11px; font-weight: 600;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.45); cursor: pointer; text-align: center;
+            border: 1px solid #374151;
+        }
+        .map-btn.active { background: #2563eb; color: white; border-color: #60a5fa; }
+
+        /* MODAALIT (Aloituspolku, Kaato, Hallinta) */
+        .modal-backdrop {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(12, 16, 12, 0.92); z-index: 2000;
+            display: flex; justify-content: center; align-items: center; padding: 14px;
+        }
+        .modal-box {
+            background: #1e241e; color: #f3f4f6; width: 100%; max-width: 460px;
+            max-height: 92vh; overflow-y: auto; border-radius: 16px; padding: 20px;
+            border: 1px solid #374151; box-shadow: 0 12px 30px rgba(0,0,0,0.7);
+        }
+        .modal-box h2 { font-size: 19px; margin-bottom: 4px; color: #4ade80; }
+        .version-tag { font-size: 12px; color: #9ca3af; margin-bottom: 14px; display: block; }
+
+        /* Isot aloitusvalintapainikkeet */
+        .choice-card {
+            width: 100%; padding: 18px 16px; margin-bottom: 10px;
+            background: #263026; border: 1px solid #3f4d3f; border-radius: 12px;
+            color: #fff; text-align: left; cursor: pointer; display: block;
+            transition: background 0.15s, transform 0.1s;
+        }
+        .choice-card:hover { background: #303d30; }
+        .choice-card:active { transform: scale(0.99); }
+        .choice-card.nature { border-left: 6px solid #22c55e; }
+        .choice-card.hunt { border-left: 6px solid #ef4444; }
+        .choice-card.mode { border-left: 6px solid #3b82f6; }
+        .choice-title { font-size: 17px; font-weight: 700; display: block; margin-bottom: 4px; }
+        .choice-desc { font-size: 12px; color: #b0beb3; display: block; line-height: 1.35; }
+
+        /* Rooli- ja lajipainikkeet */
+        .role-grid { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
+        .role-option {
+            display: flex; align-items: center; gap: 10px; padding: 11px 12px;
+            background: #2a322a; border: 2px solid transparent; border-radius: 10px;
+            cursor: pointer; font-size: 14px; font-weight: 500;
+        }
+        .role-option.selected { border-color: #4ade80; background: #1f3a28; }
+
+        /* Lomakeosiot */
+        .group-section {
+            background: #141814; padding: 12px; border-radius: 10px; margin-bottom: 14px;
+            border: 1px solid #374151;
+        }
+        .group-section label { display: block; font-size: 12px; color: #9ca3af; margin-bottom: 4px; }
+        .group-section select, .group-section input {
+            width: 100%; padding: 9px; border-radius: 6px; border: 1px solid #4b5563;
+            background: #262e26; color: white; margin-bottom: 10px; font-size: 14px;
+        }
+
+        .primary-btn {
+            width: 100%; padding: 14px; background: #16a34a; color: white; border: none;
+            border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer; margin-bottom: 8px;
+        }
+        .secondary-btn {
+            width: 100%; padding: 10px; background: #374151; color: white; border: none;
+            border-radius: 8px; font-size: 13px; cursor: pointer; margin-top: 4px;
+        }
+
+        .admin-row { display: flex; gap: 6px; margin-bottom: 10px; }
+        .admin-row input { margin-bottom: 0; }
+        .member-item {
+            display: flex; justify-content: space-between; align-items: center;
+            background: #262e26; padding: 8px; border-radius: 6px; margin-bottom: 6px; font-size: 12px; gap: 6px;
+        }
+        .hunter-label {
+            background: rgba(15, 23, 42, 0.85); color: #fff; border: 1px solid #64748b;
+            padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; white-space: nowrap;
+        }
+        .hunter-label.own-group {
+            border-color: #4ade80; color: #bbf7d0;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Punainen kaatoilmoituksen välähdys -->
+    <div id="flash-overlay" onclick="dismissAlert()">
+        <h1 style="font-size: 32px; margin-bottom: 10px;">🚨 HIRVI NURIN! 🚨</h1>
+        <p id="flash-details" style="font-size: 18px; margin-bottom: 20px; line-height: 1.4;"></p>
+        <button style="padding: 12px 24px; font-size: 16px; border-radius: 8px; border: none; background: white; color: #991b1b; font-weight: bold;">KUITTAA ILMOITUS</button>
+    </div>
+
+    <!-- KARTTANÄKYMÄN YLÄPALKKI (piilossa valintojen aikana, aukeaa kartan alkaessa) -->
+    <div class="top-bar" id="map-top-bar">
+        <div class="status-row">
+            <div class="brand-row">
+                <img id="header-logo" src="" alt="Logo">
+                <div>
+                    <strong id="header-title">Jahtikartta</strong><br>
+                    <span id="gps-status" style="color: #4ade80;">Sijainti: Seipäjärvi</span> | <span id="active-role-badge">Valmis</span>
+                </div>
+            </div>
+            <div style="text-align: right;">
+                <span id="clock">00:00</span><br>
+                <span>Tuuli: <strong id="wind-info">-- m/s</strong> ⬆</span>
+            </div>
+        </div>
+
+        <!-- Kiintiöpalkki (näkyy vain hirvijahdissa) -->
+        <div class="quota-bar" id="quota-bar">
+            <div class="quota-item" id="q-uros">🦌 Uros: <span id="count-uros">2</span></div>
+            <div class="quota-item" id="q-naaras">🫎 Naaras: <span id="count-naaras">2</span></div>
+            <div class="quota-item" id="q-vasa">🐕 Vasa: <span id="count-vasa">3</span></div>
+        </div>
+    </div>
+
+    <!-- KARTTANÄKYMÄN OIKEAN REUNAN KONTROLLIT (piilossa valintojen aikana) -->
+    <div class="side-controls" id="map-side-controls">
+        <button class="circle-btn active" id="btn-center" onclick="toggleAutoCenter()" title="Automaattinen keskitys">🎯</button>
+        <button class="circle-btn" onclick="openSetupMenu()" title="Vaihda toimintoa / roolia">ℹ</button>
+        <button class="circle-btn" id="btn-admin" onclick="openModal('admin-modal')" title="Hallintapaneeli">⚙</button>
+        <button class="circle-btn btn-kill" id="btn-kill" style="display:none;" onclick="openModal('kill-modal')">HIRVI<br>NURIN</button>
+    </div>
+
+    <!-- KARTTANÄKYMÄN ALAVALIKKO (piilossa valintojen aikana) -->
+    <div class="bottom-panel" id="map-bottom-panel">
+        <button class="map-btn active" id="btn-cycle-track" onclick="cycleTrackMode()">🟢 Jäljet: Tänään</button>
+        <button class="map-btn" id="btn-cycle-map" onclick="cycleBaseLayer()">🗺 Kartta: Maasto</button>
+        <button class="map-btn" id="btn-toggle-kiinteisto" onclick="togglePropertyBorders()">📐 Kiinteistöt: POIS</button>
+    </div>
+
+    <!-- KARTTA-ALUE -->
+    <div id="map"></div>
+
+    <!-- ALOITUS- JA VALINTAMODAALI (sulkeutuu kokonaan kun kartan katselu alkaa) -->
+    <div class="modal-backdrop" id="setup-modal">
+        <div class="modal-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <h2 id="setup-heading">Mitä lähdet tekemään?</h2>
+                <button style="background:#374151; color:#fff; border:none; padding:6px 10px; border-radius:6px; font-size:12px; cursor:pointer;" onclick="openModal('admin-modal')">⚙ Hallinta</button>
+            </div>
+            <span class="version-tag" id="setup-subheading">Valitse päätoiminto aloittaaksesi</span>
+
+            <!-- VAIHE 1: SAMOILEN / KERÄÄN vs METSÄSTÄN -->
+            <div id="step-1-box">
+                <button class="choice-card nature" onclick="chooseMainCategory('samoilu')">
+                    <span class="choice-title">🌲 Samoilen / kerään</span>
+                    <span class="choice-desc">Marjastus, sienestys, erätaidot, ryhmät metsässä, hiihtäminen ja samoilu</span>
+                </button>
+
+                <button class="choice-card hunt" onclick="chooseMainCategory('metsastys')">
+                    <span class="choice-title">🦌 Metsästän</span>
+                    <span class="choice-desc">Hirven metsästys, linnustus, jäniksen metsästys ja kaikki elävään saaliiseen liittyvä</span>
+                </button>
+            </div>
+
+            <!-- VAIHE 2: YKSIN vs PORUKASSA -->
+            <div id="step-2-box" style="display:none;">
+                <button class="choice-card mode" onclick="chooseTravelMode('yksin')">
+                    <span class="choice-title">👤 Liikun yksin</span>
+                    <span class="choice-desc">Henkilökohtainen kartta, omat jäljet ja merkinnät</span>
+                </button>
+
+                <button class="choice-card mode" onclick="chooseTravelMode('porukka')">
+                    <span class="choice-title">👥 Liikun porukassa / ryhmässä</span>
+                    <span class="choice-desc">Ryhmän yhteinen kartta, tilannekuva ja 24H-vierasluvat</span>
+                </button>
+
+                <button class="secondary-btn" onclick="backToStep1()">← Takaisin päävalintaan</button>
+            </div>
+
+            <!-- VAIHE 3: TARKEMpi LAJI, ROOLI JA RYHMÄ -->
+            <div id="step-3-box" style="display:none;">
+                <!-- Samoilen / kerään lajit -->
+                <div class="role-grid" id="samoilu-roles" style="display:none;">
+                    <div class="role-option selected" data-role="marja" data-label="Marjastus" onclick="selectRoleItem(this)">🫐 Marjastus</div>
+                    <div class="role-option" data-role="marja" data-label="Sienestys" onclick="selectRoleItem(this)">🍄 Sienestys</div>
+                    <div class="role-option" data-role="marja" data-label="Hiihtäminen" onclick="selectRoleItem(this)">🎿 Hiihtäminen</div>
+                    <div class="role-option" data-role="marja" data-label="Samoilu / retkeily" onclick="selectRoleItem(this)">🥾 Samoilu / retkeily</div>
+                    <div class="role-option" data-role="marja" data-label="Erätaidot" onclick="selectRoleItem(this)">🔥 Erätaidot</div>
+                </div>
+
+                <!-- Metsästän lajit ja roolit -->
+                <div class="role-grid" id="metsastys-roles" style="display:none;">
+                    <div class="role-option selected" data-role="kulkeva" data-hunt="hirvi" data-label="Hirvi – Kulkeva (Sininen)" onclick="selectRoleItem(this)">🔵 Hirvi: Kulkeva metsästäjä (Sininen)</div>
+                    <div class="role-option" data-role="passi" data-hunt="hirvi" data-label="Hirvi – Passi (Punainen)" onclick="selectRoleItem(this)">🔴 Hirvi: Passimetsästäjä (Punainen)</div>
+                    <div class="role-option" data-role="koiramies" data-hunt="hirvi" data-label="Hirvi – Koiramies (Violetti)" onclick="selectRoleItem(this)">🟣 Hirvi: Koiramies (Violetti)</div>
+                    <div class="role-option" data-role="koira" data-hunt="hirvi" data-label="Koiran GPS-panta (Oranssi)" onclick="selectRoleItem(this)">🟠 Koirapuhelin / GPS-panta (Oranssi)</div>
+                    <div class="role-option" data-role="lintu" data-hunt="pienriista" data-label="Linnustus (Ruskea)" onclick="selectRoleItem(this)">🟤 Linnustus (Ruskea)</div>
+                    <div class="role-option" data-role="janis" data-hunt="pienriista" data-label="Jäniksen metsästys (Keltainen)" onclick="selectRoleItem(this)">🟡 Jäniksen metsästys (Keltainen)</div>
+                </div>
+
+                <div class="group-section">
+                    <div id="group-select-wrapper">
+                        <label>Valitse ryhmä / porukka:</label>
+                        <select id="hunt-group"></select>
+                    </div>
+
+                    <label>Koko nimi (näkyy vain omalle ryhmälle):</label>
+                    <input type="text" id="user-fullname" placeholder="Kirjoita nimesi..." value="Metsästäjä">
+
+                    <label>Nimimerkki kartalla (näkyy muille ryhmille):</label>
+                    <input type="text" id="user-nickname" placeholder="Esim. Passi 1..." value="Jäsen 1">
+                </div>
+
+                <button class="primary-btn" onclick="startMapView()">ALOITA KARTAN KATSELU</button>
+                <button class="secondary-btn" onclick="backToStep2()">← Vaihda liikkumistapaa (Yksin / Porukassa)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- KAATOILMOITUSMODAALI -->
+    <div class="modal-backdrop" id="kill-modal" style="display:none;">
+        <div class="modal-box">
+            <h2 style="color: #ef4444;">🚨 Ilmoita hirven kaato</h2>
+            <p style="font-size: 13px; color: #d1d5db; margin-bottom: 14px;">Hälytys lähtee välittömästi kaikille ryhmän jäsenille ja vähentää kiintiötä.</p>
+            
+            <button class="primary-btn" style="background:#b91c1c;" onclick="registerKill('uros')">🦌 ISO UROS (Sarvet)</button>
+            <button class="primary-btn" style="background:#b91c1c;" onclick="registerKill('naaras')">🫎 ISO NAARAS</button>
+            <button class="primary-btn" style="background:#b91c1c;" onclick="registerKill('vasa')">🐕 VASA (Pieni hirvi)</button>
+            
+            <button class="secondary-btn" onclick="closeModal('kill-modal')">Peruuta</button>
+        </div>
+    </div>
+
+    <!-- HALLINTAPANEELI (TIETOKONE & MOBIILI) -->
+    <div class="modal-backdrop" id="admin-modal" style="display:none;">
+        <div class="modal-box">
+            <h2>⚙ Hallintapaneeli</h2>
+            <span class="version-tag">Ryhmät, logo, 24H-vierasluvat ja plankkoversion asetukset</span>
+
+            <div class="group-section">
+                <label style="color:#4ade80; font-weight:bold;">1. Seuran / ryhmän logo (PNG, SVG, JPG, maks. 2 Mt):</label>
+                <input type="file" id="logo-file-input" accept="image/png, image/jpeg, image/svg+xml, image/webp" onchange="uploadLogoFile(event)" style="font-size:12px;">
+                <button class="secondary-btn" style="background:#7f1d1d; margin-bottom:12px;" onclick="clearLogoFile()">Poista logo (Plankkotila)</button>
+
+                <label style="color:#4ade80; font-weight:bold;">2. Ryhmien nimien muokkaus, lisäys ja poisto:</label>
+                <div id="admin-group-list" style="margin-bottom:8px;"></div>
+                <div class="admin-row">
+                    <input type="text" id="new-group-name" placeholder="Uuden ryhmän nimi...">
+                    <button style="background:#2563eb; color:white; border:none; padding:0 14px; border-radius:6px; cursor:pointer; font-weight:bold;" onclick="addNewGroup()">+ Lisää</button>
+                </div>
+
+                <label style="color:#fbbf24; font-weight:bold; margin-top:12px;">3. Ryhmänjohtajan 24H-vieraslupa (tilapäinen siirto):</label>
+                <p style="font-size:11px; color:#9ca3af; margin-bottom:6px;">Lisää toisen porukan metsästäjä tilapäisesti valittuun ryhmään 24 tunniksi:</p>
+                <div class="admin-row">
+                    <input type="text" id="guest-hunter-name" placeholder="Metsästäjän nimi...">
+                </div>
+                <div class="admin-row">
+                    <select id="guest-from-group" style="margin-bottom:0;"></select>
+                    <select id="guest-to-group" style="margin-bottom:0;"></select>
+                    <button style="background:#16a34a; color:white; border:none; padding:0 12px; border-radius:6px; cursor:pointer; font-weight:bold;" onclick="grant24hGuest()">+ 24H</button>
+                </div>
+                <div id="guest-24h-list" style="margin-top:6px; margin-bottom:12px;"></div>
+
+                <label style="color:#4ade80; font-weight:bold;">4. Hirvijahtikiintiöt (Uros / Naaras / Vasa):</label>
+                <div class="admin-row">
+                    <input type="number" id="edit-uros" value="2" min="0" title="Urokset">
+                    <input type="number" id="edit-naaras" value="2" min="0" title="Naaraat">
+                    <input type="number" id="edit-vasa" value="3" min="0" title="Vasat">
+                </div>
+                <button class="primary-btn" style="padding:10px; font-size:13px;" onclick="updateQuotasFromAdmin()">Päivitä kiintiöt</button>
+
+                <label style="margin-top:10px;">5. Maanmittauslaitos (MML) WMTS API-avain:</label>
+                <div class="admin-row">
+                    <input type="text" id="mml-api-key" value="b034cf24-f856-432f-9c72-0ff254fe8c1e" style="font-size:11px;">
+                    <button style="background:#16a34a; color:white; border:none; padding:0 10px; border-radius:6px; cursor:pointer;" onclick="applyMmlApiKey()">Käytä</button>
+                </div>
+
+                <button class="secondary-btn" style="background:#991b1b; margin-top:10px;" onclick="resetPlankkoVersion()">Palauta täysi plankkoversio (Ryhmä 1–3, ei logoa)</button>
+            </div>
+
+            <button class="primary-btn" onclick="closeModal('admin-modal')">TALLENNA JA SULJE HALLINTA</button>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+    <script>
+        // --- KIINTEÄ LÄHTÖPAIKKA: SEIPÄJÄRVI ---
+        const SEIPAJARVI_COORDS = [67.1634, 26.2239];
+        const SEIPAJARVI_ZOOM = 13;
+
+        // --- PLANKKOVERSION OLETUSTIEDOT (EI KOVAKOODATTUJA PÄÄKÄYTTÄJÄNIMIÄ) ---
+        const DEFAULT_GROUPS = [
+            { id: 'ryhma1', name: 'Ryhmä 1' },
+            { id: 'ryhma2', name: 'Ryhmä 2' },
+            { id: 'ryhma3', name: 'Ryhmä 3' }
+        ];
+
+        let groups = JSON.parse(localStorage.getItem('jahtikartta_groups')) || JSON.parse(JSON.stringify(DEFAULT_GROUPS));
+        let guests24h = JSON.parse(localStorage.getItem('jahtikartta_guests24h')) || [];
+        let savedLogo = localStorage.getItem('jahtikartta_logo') || '';
+
+        // --- SOVELUKSEN TILA ---
+        let map = null;
+        let userMarker = null;
+        let userTrack = null;
+        let autoCenter = true;
+        let showProperties = false;
+
+        let mainCategory = 'metsastys'; // 'samoilu' tai 'metsastys'
+        let travelMode = 'porukka';     // 'yksin' tai 'porukka'
+        let selectedRole = 'kulkeva';
+        let selectedHuntType = 'hirvi';
+        let selectedActivityLabel = 'Hirvi: Kulkeva metsästäjä';
+        let currentGroup = groups[0] ? groups[0].id : 'ryhma1';
+        let trackCoords = [];
+        let mmlKey = "b034cf24-f856-432f-9c72-0ff254fe8c1e";
+
+        let quotas = { uros: 2, naaras: 2, vasa: 3 };
+
+        const trackModes = ['today', '30d', 'hide'];
+        const trackLabels = ['🟢 Jäljet: Tänään', '🟠 Jäljet: 30 pv', '⚫ Jäljet: Piilossa'];
+        let currentTrackIndex = 0;
+
+        // Karttatasot: Maasto, Viivat (Selkokartta), LiDAR (Rinnevarjostus), Ilmakuva
+        const mapModes = ['maasto', 'viiva', 'lidar', 'ilma'];
+        const mapLabels = ['🗺 Kartta: Maasto', '🏔 Kartta: Viivat', '⛰ Kartta: LiDAR', '🛰 Kartta: Satelliitti'];
+        let currentMapIndex = 0;
+
+        let layers = {};
+        let currentBaseLayer = null;
+        let propertyLayer = null;
+        let otherHuntersLayer = null;
+
+        const roleColors = {
+            kulkeva: '#3b82f6', passi: '#ef4444', lintu: '#92400e',
+            janis: '#eab308', koiramies: '#9333ea', koira: '#f97316', marja: '#22c55e'
+        };
+
+        // --- KARTAN ALUSTUS ---
+        function initMap() {
+            if (map) return;
+            if (typeof L === 'undefined') {
+                document.getElementById('gps-status').innerText = "Virhe: Karttakirjasto ei latautunut";
+                return;
+            }
+
+            map = L.map('map', { zoomControl: false }).setView(SEIPAJARVI_COORDS, SEIPAJARVI_ZOOM);
+            setupLayers();
+            currentBaseLayer = layers.maasto.addTo(map);
+
+            userTrack = L.polyline([], { color: '#3b82f6', weight: 4 }).addTo(map);
+            otherHuntersLayer = L.layerGroup().addTo(map);
+
+            map.on('dragstart', () => {
+                if (autoCenter) {
+                    autoCenter = false;
+                    document.getElementById('btn-center').classList.remove('active');
+                }
+            });
+
+            fetchWeather(SEIPAJARVI_COORDS[0], SEIPAJARVI_COORDS[1]);
+        }
+
+        function setupLayers() {
+            if (mmlKey && mmlKey.length > 10) {
+                layers = {
+                    maasto: L.tileLayer(`https://avoin-karttakuva.maanmittauslaitos.fi/avoin/wmts/1.0.0/maastokartta/default/WGS84_Pseudo-Mercator/{z}/{y}/{x}.png?api-key=${mmlKey}`, {
+                        maxZoom: 18, attribution: '© Maanmittauslaitos (Maastokartta)'
+                    }),
+                    viiva: L.tileLayer(`https://avoin-karttakuva.maanmittauslaitos.fi/avoin/wmts/1.0.0/selkokartta/default/WGS84_Pseudo-Mercator/{z}/{y}/{x}.png?api-key=${mmlKey}`, {
+                        maxZoom: 18, attribution: '© Maanmittauslaitos (Viivat / Selkokartta)'
+                    }),
+                    lidar: L.tileLayer(`https://avoin-karttakuva.maanmittauslaitos.fi/avoin/wmts/1.0.0/rinnevarjostus/default/WGS84_Pseudo-Mercator/{z}/{y}/{x}.png?api-key=${mmlKey}`, {
+                        maxZoom: 18, attribution: '© Maanmittauslaitos (LiDAR Rinnevarjostus)'
+                    }),
+                    ilma: L.tileLayer(`https://avoin-karttakuva.maanmittauslaitos.fi/avoin/wmts/1.0.0/ortokuva/default/WGS84_Pseudo-Mercator/{z}/{y}/{x}.jpg?api-key=${mmlKey}`, {
+                        maxZoom: 18, attribution: '© Maanmittauslaitos (Satelliitti / Ortokuva)'
+                    })
+                };
+
+                propertyLayer = L.tileLayer(`https://avoin-karttakuva.maanmittauslaitos.fi/avoin/wmts/1.0.0/kiinteistojaotus/default/WGS84_Pseudo-Mercator/{z}/{y}/{x}.png?api-key=${mmlKey}`, {
+                    maxZoom: 18, opacity: 0.9, attribution: '© Maanmittauslaitos (Kiinteistörajat)'
+                });
+            } else {
+                layers = {
+                    maasto: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }),
+                    viiva: L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17 }),
+                    lidar: L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17 }),
+                    ilma: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 })
+                };
+                propertyLayer = L.layerGroup();
+            }
+        }
+
+        function applyLogoToHeader() {
+            const img = document.getElementById('header-logo');
+            if (savedLogo) {
+                img.src = savedLogo;
+                img.style.display = 'block';
+            } else {
+                img.src = '';
+                img.style.display = 'none';
+            }
+        }
+
+        window.addEventListener('load', () => {
+            applyLogoToHeader();
+            refreshAllGroupSelects();
+            renderAdminGroups();
+            renderGuests24h();
+            initMap();
+        });
+
+        // --- KELLO JA SÄÄ ---
+        setInterval(() => {
+            const now = new Date();
+            document.getElementById('clock').innerText = now.toTimeString().slice(0, 5);
+        }, 1000);
+
+        async function fetchWeather(lat, lon) {
+            try {
+                const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`);
+                const data = await res.json();
+                const windMs = (data.current_weather.windspeed / 3.6).toFixed(1);
+                document.getElementById('wind-info').innerText = `${windMs} m/s`;
+            } catch (e) {
+                document.getElementById('wind-info').innerText = `3.2 m/s`;
+            }
+        }
+
+        // --- 2-PORTAINEN ALOITUSPOLKU ---
+        function openSetupMenu() {
+            // Piilotetaan karttakontrollit kun valinta avataan
+            document.getElementById('map-top-bar').style.display = 'none';
+            document.getElementById('map-side-controls').style.display = 'none';
+            document.getElementById('map-bottom-panel').style.display = 'none';
+            backToStep1();
+            document.getElementById('setup-modal').style.display = 'flex';
+        }
+
+        function chooseMainCategory(cat) {
+            mainCategory = cat;
+            document.getElementById('step-1-box').style.display = 'none';
+            document.getElementById('step-2-box').style.display = 'block';
+            document.getElementById('setup-heading').innerText = cat === 'samoilu' ? '🌲 Samoilen / kerään' : '🦌 Metsästän';
+            document.getElementById('setup-subheading').innerText = 'Liikutko yksin vai porukassa / ryhmässä?';
+        }
+
+        function backToStep1() {
+            document.getElementById('step-1-box').style.display = 'block';
+            document.getElementById('step-2-box').style.display = 'none';
+            document.getElementById('step-3-box').style.display = 'none';
+            document.getElementById('setup-heading').innerText = 'Mitä lähdet tekemään?';
+            document.getElementById('setup-subheading').innerText = 'Valitse päätoiminto aloittaaksesi';
+        }
+
+        function chooseTravelMode(mode) {
+            travelMode = mode;
+            document.getElementById('step-2-box').style.display = 'none';
+            document.getElementById('step-3-box').style.display = 'block';
+
+            const catTitle = mainCategory === 'samoilu' ? '🌲 Samoilen / kerään' : '🦌 Metsästän';
+            const modeTitle = mode === 'yksin' ? 'Yksin' : 'Porukassa';
+            document.getElementById('setup-heading').innerText = `${catTitle} (${modeTitle})`;
+            document.getElementById('setup-subheading').innerText = 'Tarkenna laji ja aloita kartan katselu';
+
+            // Näytetään oikea lajilista
+            const samoiluList = document.getElementById('samoilu-roles');
+            const metsastysList = document.getElementById('metsastys-roles');
+
+            if (mainCategory === 'samoilu') {
+                samoiluList.style.display = 'flex';
+                metsastysList.style.display = 'none';
+                const firstOpt = samoiluList.querySelector('.role-option');
+                selectRoleItem(firstOpt);
+            } else {
+                samoiluList.style.display = 'none';
+                metsastysList.style.display = 'flex';
+                const firstOpt = metsastysList.querySelector('.role-option');
+                selectRoleItem(firstOpt);
+            }
+
+            // Ryhmävalinta näkyy vain jos valittiin Porukassa
+            document.getElementById('group-select-wrapper').style.display = (mode === 'porukka') ? 'block' : 'none';
+            refreshAllGroupSelects();
+        }
+
+        function backToStep2() {
+            document.getElementById('step-3-box').style.display = 'none';
+            document.getElementById('step-2-box').style.display = 'block';
+            document.getElementById('setup-heading').innerText = mainCategory === 'samoilu' ? '🌲 Samoilen / kerään' : '🦌 Metsästän';
+            document.getElementById('setup-subheading').innerText = 'Liikutko yksin vai porukassa / ryhmässä?';
+        }
+
+        function selectRoleItem(el) {
+            if (!el) return;
+            const parent = el.parentElement;
+            parent.querySelectorAll('.role-option').forEach(opt => opt.classList.remove('selected'));
+            el.classList.add('selected');
+            selectedRole = el.getAttribute('data-role') || 'marja';
+            selectedHuntType = el.getAttribute('data-hunt') || 'none';
+            selectedActivityLabel = el.getAttribute('data-label') || 'Toiminto';
+        }
+
+        // --- KARTTANÄKYMÄN KÄYNNISTYS (POISTAA HALLINTA- JA VALINTAOSIOT NÄKYVISTÄ) ---
+        function startMapView() {
+            const fullName = document.getElementById('user-fullname').value.trim() || 'Käyttäjä';
+            const nickName = document.getElementById('user-nickname').value.trim() || fullName;
+            currentGroup = document.getElementById('hunt-group').value;
+
+            // 1. Suljetaan kaikki valinta- ja hallintamodaalit kokonaan
+            document.getElementById('setup-modal').style.display = 'none';
+            document.getElementById('admin-modal').style.display = 'none';
+            document.getElementById('kill-modal').style.display = 'none';
+
+            // 2. Tuodaan kartan yläpalkki, oikean reunan napit ja alavalikko esiin
+            document.getElementById('map-top-bar').style.display = 'flex';
+            document.getElementById('map-side-controls').style.display = 'flex';
+            document.getElementById('map-bottom-panel').style.display = 'flex';
+
+            // 3. Päivitetään yläpalkin tiedot
+            const groupObj = groups.find(g => g.id === currentGroup);
+            const groupName = groupObj ? groupObj.name : 'Ryhmä';
+
+            if (travelMode === 'porukka') {
+                document.getElementById('header-title').innerText = `${groupName} • ${selectedActivityLabel}`;
+                document.getElementById('active-role-badge').innerText = `${fullName} [${nickName}]`;
+            } else {
+                document.getElementById('header-title').innerText = `${selectedActivityLabel} (Yksin)`;
+                document.getElementById('active-role-badge').innerText = fullName;
+            }
+
+            // 4. Hirvijahdin kiintiöt ja HIRVI NURIN -painike näkyvät vain kun valittu Metsästän -> Hirvi
+            const isHirviHunt = (mainCategory === 'metsastys' && selectedHuntType === 'hirvi');
+            document.getElementById('quota-bar').style.display = isHirviHunt ? 'flex' : 'none';
+            document.getElementById('btn-kill').style.display = isHirviHunt ? 'flex' : 'none';
+            if (isHirviHunt) renderQuotas();
+
+            // 5. Varmistetaan että kartta piirtyy koko ruudulle ilman harmaata aluetta
+            if (!map) {
+                initMap();
+            }
+            setTimeout(() => {
+                if (map) {
+                    map.invalidateSize(true);
+                    if (!userMarker) {
+                        map.setView(SEIPAJARVI_COORDS, SEIPAJARVI_ZOOM);
+                    }
+                }
+            }, 80);
+
+            startGPS();
+        }
+
+        // --- GPS-SEURANTA ---
+        function startGPS() {
+            if (!navigator.geolocation) {
+                document.getElementById('gps-status').innerText = "Sijainti: Seipäjärvi (ei GPS-sirua)";
+                return;
+            }
+            navigator.geolocation.watchPosition(pos => {
+                const lat = pos.coords.latitude;
+                const lon = pos.coords.longitude;
+                const acc = Math.round(pos.coords.accuracy);
+
+                if (acc > 150) {
+                    document.getElementById('gps-status').innerText = "Sijainti: Seipäjärvi (tietokone)";
+                    document.getElementById('gps-status').style.color = "#93c5fd";
+                    return;
+                }
+
+                document.getElementById('gps-status').innerText = `GPS: Tarkkuus ${acc}m`;
+                document.getElementById('gps-status').style.color = "#4ade80";
+
+                const color = roleColors[selectedRole] || '#22c55e';
+                if (!userMarker && map) {
+                    userMarker = L.circleMarker([lat, lon], {
+                        radius: 9, fillColor: color, color: '#ffffff', weight: 2, fillOpacity: 1
+                    }).addTo(map);
+                } else if (userMarker) {
+                    userMarker.setLatLng([lat, lon]);
+                    userMarker.setStyle({ fillColor: color });
+                }
+
+                trackCoords.push([lat, lon]);
+                if (userTrack) {
+                    userTrack.setLatLngs(trackCoords);
+                    userTrack.setStyle({ color: color });
+                }
+
+                if (autoCenter && map) {
+                    map.setView([lat, lon]);
+                }
+            }, () => {
+                document.getElementById('gps-status').innerText = "Sijainti: Seipäjärvi";
+            }, { enableHighAccuracy: true, maximumAge: 3000 });
+        }
+
+        // --- KARTTAPAINIKKEET ---
+        function toggleAutoCenter() {
+            autoCenter = !autoCenter;
+            const btn = document.getElementById('btn-center');
+            if (autoCenter) {
+                btn.classList.add('active');
+                if (userMarker && map) map.setView(userMarker.getLatLng());
+                else if (map) map.setView(SEIPAJARVI_COORDS, SEIPAJARVI_ZOOM);
+            } else {
+                btn.classList.remove('active');
+            }
+        }
+
+        function cycleTrackMode() {
+            currentTrackIndex = (currentTrackIndex + 1) % trackModes.length;
+            const mode = trackModes[currentTrackIndex];
+            const btn = document.getElementById('btn-cycle-track');
+            btn.innerText = trackLabels[currentTrackIndex];
+
+            if (mode === 'hide') {
+                btn.classList.remove('active');
+                if (userTrack && map) map.removeLayer(userTrack);
+            } else {
+                btn.classList.add('active');
+                if (userTrack && map) userTrack.addTo(map);
+            }
+        }
+
+        function cycleBaseLayer() {
+            if (currentBaseLayer && map) map.removeLayer(currentBaseLayer);
+            currentMapIndex = (currentMapIndex + 1) % mapModes.length;
+            const type = mapModes[currentMapIndex];
+            currentBaseLayer = layers[type].addTo(map);
+            document.getElementById('btn-cycle-map').innerText = mapLabels[currentMapIndex];
+            if (showProperties && propertyLayer && map) {
+                propertyLayer.bringToFront();
+            }
+        }
+
+        function togglePropertyBorders() {
+            showProperties = !showProperties;
+            const btn = document.getElementById('btn-toggle-kiinteisto');
+            btn.innerText = showProperties ? '📐 Kiinteistöt: PÄÄLLÄ' : '📐 Kiinteistöt: POIS';
+            btn.classList.toggle('active', showProperties);
+            if (showProperties && propertyLayer && map) {
+                propertyLayer.addTo(map);
+                propertyLayer.bringToFront();
+            } else if (propertyLayer && map) {
+                map.removeLayer(propertyLayer);
+            }
+        }
+
+        // --- KIINTIÖT JA HIRVI NURIN ---
+        function renderQuotas() {
+            ['uros', 'naaras', 'vasa'].forEach(type => {
+                const count = quotas[type];
+                const el = document.getElementById('q-' + type);
+                const span = document.getElementById('count-' + type);
+                if (count <= 0) {
+                    span.innerText = "0 ❌";
+                    el.classList.add('quota-empty');
+                } else {
+                    span.innerText = count;
+                    el.classList.remove('quota-empty');
+                }
+            });
+        }
+
+        function registerKill(type) {
+            closeModal('kill-modal');
+            if (quotas[type] > 0) quotas[type]--;
+            renderQuotas();
+
+            const labels = { uros: 'ISO UROS', naaras: 'ISO NAARAS', vasa: 'VASA' };
+            const remaining = quotas[type];
+            const warningText = remaining === 0 ? `<br><strong>HUOM! ${labels[type]} -LUVAT OVAT NYT TÄYNNÄ (❌)!</strong>` : '';
+
+            const pos = userMarker ? userMarker.getLatLng() : (map ? map.getCenter() : SEIPAJARVI_COORDS);
+            if (map) {
+                L.marker(pos).addTo(map).bindPopup(`<strong>🚨 KAATO: ${labels[type]}</strong><br>Aika: ${new Date().toTimeString().slice(0,5)}`).openPopup();
+            }
+
+            if (navigator.vibrate) {
+                navigator.vibrate([500, 200, 500, 200, 800]);
+            }
+
+            document.getElementById('flash-details').innerHTML = 
+                `Kaadettu: <strong>${labels[type]}</strong><br>` +
+                `Jäljellä: Uros ${quotas.uros} | Naaras ${quotas.naaras} | Vasa ${quotas.vasa}` + warningText;
+            document.getElementById('flash-overlay').style.display = 'flex';
+        }
+
+        function dismissAlert() {
+            document.getElementById('flash-overlay').style.display = 'none';
+            if (navigator.vibrate) navigator.vibrate(0);
+        }
+
+        // --- HALLINTAPANEELI: RYHMÄT, LOGO, 24H-VIERAS, PLANKKO ---
+        function saveGroupsStorage() {
+            localStorage.setItem('jahtikartta_groups', JSON.stringify(groups));
+            refreshAllGroupSelects();
+            renderAdminGroups();
+        }
+
+        function refreshAllGroupSelects() {
+            const selects = ['hunt-group', 'guest-from-group', 'guest-to-group'];
+            selects.forEach(selId => {
+                const sel = document.getElementById(selId);
+                if (!sel) return;
+                const oldVal = sel.value;
+                sel.innerHTML = '';
+                groups.forEach(g => {
+                    const opt = document.createElement('option');
+                    opt.value = g.id;
+                    opt.text = g.name;
+                    sel.add(opt);
+                });
+                if (oldVal && groups.some(g => g.id === oldVal)) {
+                    sel.value = oldVal;
+                }
+            });
+        }
+
+        function renderAdminGroups() {
+            const container = document.getElementById('admin-group-list');
+            if (!container) return;
+            container.innerHTML = '';
+            groups.forEach((g, idx) => {
+                const row = document.createElement('div');
+                row.className = 'admin-row';
+                row.innerHTML = `
+                    <input type="text" value="${g.name}" onchange="renameGroup(${idx}, this.value)">
+                    <button style="background:#991b1b; color:white; border:none; padding:0 10px; border-radius:6px; cursor:pointer;" onclick="deleteGroup(${idx})">Poista</button>
+                `;
+                container.appendChild(row);
+            });
+        }
+
+        function renameGroup(idx, newName) {
+            if (newName.trim()) {
+                groups[idx].name = newName.trim();
+                saveGroupsStorage();
+            }
+        }
+
+        function addNewGroup() {
+            const input = document.getElementById('new-group-name');
+            const name = input.value.trim();
+            if (!name) return;
+            groups.push({ id: 'grp_' + Date.now(), name: name });
+            input.value = '';
+            saveGroupsStorage();
+        }
+
+        function deleteGroup(idx) {
+            if (groups.length <= 1) {
+                alert('Vähintään yksi ryhmä on jäätävä.');
+                return;
+            }
+            groups.splice(idx, 1);
+            saveGroupsStorage();
+        }
+
+        function grant24hGuest() {
+            const nameInput = document.getElementById('guest-hunter-name');
+            const name = nameInput.value.trim();
+            if (!name) return;
+
+            const fromId = document.getElementById('guest-from-group').value;
+            const toId = document.getElementById('guest-to-group').value;
+            const fromObj = groups.find(g => g.id === fromId);
+            const toObj = groups.find(g => g.id === toId);
+
+            guests24h.push({
+                id: Date.now(),
+                name: name,
+                fromName: fromObj ? fromObj.name : 'Ryhmä',
+                toName: toObj ? toObj.name : 'Ryhmä',
+                expiresAt: Date.now() + 24 * 60 * 60 * 1000
+            });
+            localStorage.setItem('jahtikartta_guests24h', JSON.stringify(guests24h));
+            nameInput.value = '';
+            renderGuests24h();
+        }
+
+        function removeGuest24h(id) {
+            guests24h = guests24h.filter(g => g.id !== id);
+            localStorage.setItem('jahtikartta_guests24h', JSON.stringify(guests24h));
+            renderGuests24h();
+        }
+
+        function renderGuests24h() {
+            const now = Date.now();
+            guests24h = guests24h.filter(g => g.expiresAt > now);
+            localStorage.setItem('jahtikartta_guests24h', JSON.stringify(guests24h));
+
+            const container = document.getElementById('guest-24h-list');
+            if (!container) return;
+            container.innerHTML = '';
+            guests24h.forEach(g => {
+                const hrs = Math.max(1, Math.round((g.expiresAt - now) / (1000 * 60 * 60)));
+                const item = document.createElement('div');
+                item.className = 'member-item';
+                item.innerHTML = `
+                    <span><strong>${g.name}</strong> (${g.fromName} → ${g.toName}, ~${hrs} h)</span>
+                    <button style="background:#991b1b; color:white; border:none; padding:3px 7px; border-radius:4px; cursor:pointer;" onclick="removeGuest24h(${g.id})">Poista</button>
+                `;
+                container.appendChild(item);
+            });
+        }
+
+        function uploadLogoFile(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            if (file.size > 2 * 1024 * 1024) {
+                alert('Logo on liian suuri! Enimmäiskoko on 2 Mt.');
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = function(ev) {
+                savedLogo = ev.target.result;
+                localStorage.setItem('jahtikartta_logo', savedLogo);
+                applyLogoToHeader();
+                alert('Logo ladattu ja tallennettu!');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function clearLogoFile() {
+            savedLogo = '';
+            localStorage.removeItem('jahtikartta_logo');
+            document.getElementById('logo-file-input').value = '';
+            applyLogoToHeader();
+            alert('Logo poistettu (plankkotila).');
+        }
+
+        function updateQuotasFromAdmin() {
+            quotas.uros = parseInt(document.getElementById('edit-uros').value) || 0;
+            quotas.naaras = parseInt(document.getElementById('edit-naaras').value) || 0;
+            quotas.vasa = parseInt(document.getElementById('edit-vasa').value) || 0;
+            renderQuotas();
+            alert('Kiintiöt päivitetty!');
+        }
+
+        function applyMmlApiKey() {
+            const keyInput = document.getElementById('mml-api-key').value.trim();
+            if (!keyInput) return;
+            mmlKey = keyInput;
+            if (currentBaseLayer && map) map.removeLayer(currentBaseLayer);
+            if (showProperties && propertyLayer && map) map.removeLayer(propertyLayer);
+            setupLayers();
+            if (map) {
+                currentBaseLayer = layers[mapModes[currentMapIndex]].addTo(map);
+                if (showProperties) propertyLayer.addTo(map);
+            }
+            alert('Maanmittauslaitoksen kartta- ja kiinteistörajapinta päivitetty!');
+        }
+
+        function resetPlankkoVersion() {
+            if (confirm('Palautetaanko täysi plankkoversio (Ryhmä 1, Ryhmä 2, Ryhmä 3, ei logoa)?')) {
+                groups = JSON.parse(JSON.stringify(DEFAULT_GROUPS));
+                guests24h = [];
+                savedLogo = '';
+                localStorage.removeItem('jahtikartta_logo');
+                localStorage.removeItem('jahtikartta_guests24h');
+                saveGroupsStorage();
+                renderGuests24h();
+                applyLogoToHeader();
+                alert('Plankkoversio palautettu!');
+            }
+        }
+
+        function openModal(id) {
+            if (id === 'admin-modal') {
+                renderAdminGroups();
+                renderGuests24h();
+            }
+            document.getElementById(id).style.display = 'flex';
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).style.display = 'none';
+        }
+    </script>
+</body>
+</html>
